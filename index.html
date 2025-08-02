@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบตรวจเช็คอุปกรณ์ห้องผ่าตัด</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Firebase SDK v8 (compat) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-analytics.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Sarabun', sans-serif; }
+        @media print {
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+        }
+        .print-only { display: none; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="min-h-screen">
+        <!-- Header -->
+        <header class="bg-blue-600 text-white shadow-lg no-print">
+            <div class="container mx-auto px-6 py-4">
+                <div class="flex items-center justify-between">
+                    <h1 class="text-2xl font-bold">🏥 ระบบตรวจเช็คอุปกรณ์ห้องผ่าตัด</h1>
+                    <div class="flex items-center space-x-4">
+                        <div id="connectionStatus" class="text-sm px-3 py-1 rounded-full bg-green-100 text-green-800">
+                            🟢 เชื่อมต่อแล้ว
+                        </div>
+                        <button onclick="showDashboard()" class="bg-blue-500 hover:bg-blue-700 px-4 py-2 rounded-lg transition-colors">
+                            📊 Dashboard
+                        </button>
+                        <button onclick="showEquipmentList()" class="bg-blue-500 hover:bg-blue-700 px-4 py-2 rounded-lg transition-colors">
+                            📋 รายการอุปกรณ์
+                        </button>
+                        <button onclick="showAddForm()" class="bg-green-500 hover:bg-green-700 px-4 py-2 rounded-lg transition-colors">
+                            ➕ เพิ่มอุปกรณ์
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dashboard Section -->
+        <div id="dashboard" class="container mx-auto px-6 py-8">
+            <div class="mb-8">
+                <h2 class="text-3xl font-bold text-gray-800 mb-6">📊 Dashboard สรุปภาพรวม</h2>
+                
+                <!-- Summary Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-blue-500">
+                        <div class="flex items-center">
+                            <div class="text-blue-500 text-3xl mr-4">📦</div>
+                            <div>
+                                <p class="text-gray-600 text-sm">อุปกรณ์ทั้งหมด</p>
+                                <p class="text-2xl font-bold text-gray-800" id="totalEquipment">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-green-500">
+                        <div class="flex items-center">
+                            <div class="text-green-500 text-3xl mr-4">✅</div>
+                            <div>
+                                <p class="text-gray-600 text-sm">พร้อมใช้งาน</p>
+                                <p class="text-2xl font-bold text-gray-800" id="availableEquipment">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-yellow-500">
+                        <div class="flex items-center">
+                            <div class="text-yellow-500 text-3xl mr-4">⚠️</div>
+                            <div>
+                                <p class="text-gray-600 text-sm">ใกล้หมดอายุ</p>
+                                <p class="text-2xl font-bold text-gray-800" id="expiringSoon">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-red-500">
+                        <div class="flex items-center">
+                            <div class="text-red-500 text-3xl mr-4">❌</div>
+                            <div>
+                                <p class="text-gray-600 text-sm">หมดอายุแล้ว</p>
+                                <p class="text-2xl font-bold text-gray-800" id="expiredEquipment">0</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Charts -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <h3 class="text-xl font-semibold mb-4">สถานะอุปกรณ์</h3>
+                        <canvas id="statusChart" width="400" height="200"></canvas>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <h3 class="text-xl font-semibold mb-4">การใช้งานรายเดือน</h3>
+                        <canvas id="usageChart" width="400" height="200"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Equipment List Section -->
+        <div id="equipmentList" class="container mx-auto px-6 py-8 hidden">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-3xl font-bold text-gray-800">📋 รายการอุปกรณ์</h2>
+                <button onclick="printReport()" class="bg-purple-600 hover:bg-purple-700 text-white px-6 py-2 rounded-lg transition-colors no-print">
+                    🖨️ พิมพ์รายงาน
+                </button>
+            </div>
+
+            <!-- Search and Filter -->
+            <div class="bg-white rounded-xl shadow-lg p-6 mb-6 no-print">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <input type="text" id="searchInput" placeholder="ค้นหาชื่ออุปกรณ์หรือ S/N" 
+                           class="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                    <select id="statusFilter" class="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="">ทุกสถานะ</option>
+                        <option value="available">พร้อมใช้งาน</option>
+                        <option value="expiring">ใกล้หมดอายุ</option>
+                        <option value="expired">หมดอายุแล้ว</option>
+                    </select>
+                    <button onclick="filterEquipment()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition-colors">
+                        🔍 ค้นหา
+                    </button>
+                </div>
+            </div>
+
+            <!-- Equipment Table -->
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">ชื่ออุปกรณ์</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">S/N</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">จำนวนทั้งหมด</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">ใช้ไป</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">คงเหลือ</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">วันที่รับ</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">วันหมดอายุ</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">เลขเครื่องอบ</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">ผู้ส่ง</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900">ผู้จัดเก็บ</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-gray-900 no-print">จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="equipmentTableBody" class="divide-y divide-gray-200">
+                            <!-- Equipment rows will be inserted here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Add Equipment Form -->
+        <div id="addForm" class="container mx-auto px-6 py-8 hidden">
+            <div class="max-w-4xl mx-auto">
+                <h2 class="text-3xl font-bold text-gray-800 mb-6">➕ เพิ่มอุปกรณ์ใหม่</h2>
+                
+                <div class="bg-white rounded-xl shadow-lg p-8">
+                    <form id="equipmentForm" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">ชื่ออุปกรณ์ *</label>
+                            <input type="text" id="equipmentName" required 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">Serial Number (S/N) *</label>
+                            <input type="text" id="serialNumber" required 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">จำนวนทั้งหมด *</label>
+                            <input type="number" id="totalQuantity" required min="1" 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">จำนวนที่ใช้ไป</label>
+                            <input type="number" id="usedQuantity" min="0" value="0" 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">วันที่รับมา *</label>
+                            <input type="date" id="receivedDate" required 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">วันหมดอายุ *</label>
+                            <input type="date" id="expiryDate" required 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">เลขเครื่องอบ</label>
+                            <input type="text" id="sterilizerId" 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">ผู้ส่ง *</label>
+                            <input type="text" id="supplier" required 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">ผู้จัดเก็บ *</label>
+                            <input type="text" id="storekeeper" required 
+                                   class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        
+                        <div class="md:col-span-2 flex space-x-4">
+                            <button type="submit" id="saveButton" class="bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-lg font-semibold transition-colors transform hover:scale-105 active:scale-95">
+                                💾 บันทึกอุปกรณ์
+                            </button>
+                            <button type="button" onclick="resetForm()" class="bg-gray-500 hover:bg-gray-600 text-white px-8 py-3 rounded-lg font-semibold transition-colors transform hover:scale-105 active:scale-95">
+                                🔄 ล้างข้อมูล
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit Modal -->
+        <div id="editModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 no-print">
+            <div class="bg-white rounded-xl shadow-2xl max-w-2xl w-full mx-4 max-h-screen overflow-y-auto">
+                <div class="p-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-2xl font-bold text-gray-800">✏️ แก้ไขอุปกรณ์</h3>
+                        <button onclick="closeEditModal()" class="text-gray-500 hover:text-gray-700 text-2xl">×</button>
+                    </div>
+                    
+                    <form id="editForm" class="space-y-4">
+                        <input type="hidden" id="editId">
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">ชื่ออุปกรณ์</label>
+                                <input type="text" id="editEquipmentName" required 
+                                       class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">S/N</label>
+                                <input type="text" id="editSerialNumber" required 
+                                       class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">จำนวนทั้งหมด</label>
+                                <input type="number" id="editTotalQuantity" required min="1" 
+                                       class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">จำนวนที่ใช้ไป</label>
+                                <input type="number" id="editUsedQuantity" min="0" 
+                                       class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                        </div>
+                        
+                        <div class="flex justify-end space-x-4 pt-4">
+                            <button type="button" onclick="closeEditModal()" class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-2 rounded-lg transition-colors transform hover:scale-105 active:scale-95">
+                                ยกเลิก
+                            </button>
+                            <button type="submit" id="editSaveButton" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition-colors transform hover:scale-105 active:scale-95">
+                                💾 บันทึกการแก้ไข
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Print Header (only visible when printing) -->
+        <div class="print-only">
+            <div class="text-center mb-8">
+                <h1 class="text-3xl font-bold mb-2">รายงานอุปกรณ์ห้องผ่าตัด</h1>
+                <p class="text-gray-600">วันที่พิมพ์: <span id="printDate"></span></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+        const firebaseConfig = {
+            apiKey: "AIzaSyBjyg3eZjX3UTPG8qGvqqb3_L_YhWUooFE",
+            authDomain: "webappor-c13b3.firebaseapp.com",
+            projectId: "webappor-c13b3",
+            storageBucket: "webappor-c13b3.firebasestorage.app",
+            messagingSenderId: "895330275754",
+            appId: "1:895330275754:web:14e9e61093490e23c45bd3",
+            measurementId: "G-ND1GHV5CQT"
+        };
+
+        // Initialize Firebase (v8 SDK)
+        let app, db, analytics;
+        let firebaseInitialized = false;
+        
+        // Initialize Firebase immediately
+        function initializeFirebase() {
+            try {
+                if (typeof firebase !== 'undefined' && !firebaseInitialized) {
+                    // Initialize Firebase
+                    firebase.initializeApp(firebaseConfig);
+                    
+                    // Get Firestore instance
+                    db = firebase.firestore();
+                    
+                    // Get Analytics instance (optional)
+                    if (firebaseConfig.measurementId) {
+                        analytics = firebase.analytics();
+                    }
+                    
+                    firebaseInitialized = true;
+                    console.log('Firebase initialized successfully');
+                    updateConnectionStatus(true);
+                    
+                    // Load data immediately after initialization
+                    loadEquipmentFromFirebase();
+                    return true;
+                }
+                return false;
+            } catch (error) {
+                console.error('Firebase initialization error:', error);
+                updateConnectionStatus(false);
+                return false;
+            }
+        }
+        
+        // Try to initialize Firebase multiple times
+        let initAttempts = 0;
+        const maxAttempts = 20;
+        
+        function tryInitialize() {
+            if (initializeFirebase() || initAttempts >= maxAttempts) {
+                return;
+            }
+            initAttempts++;
+            setTimeout(tryInitialize, 200);
+        }
+        
+        // Start initialization attempts
+        document.addEventListener('DOMContentLoaded', tryInitialize);
+        window.addEventListener('load', tryInitialize);
+        setTimeout(tryInitialize, 100);
+
+        // Equipment data storage
+        let equipment = [];
+        let editingId = null;
+        
+        // Chart instances
+        let statusChart = null;
+        let usageChart = null;
+
+        // Connection status functions
+        function updateConnectionStatus(isConnected) {
+            const statusElement = document.getElementById('connectionStatus');
+            if (isConnected) {
+                statusElement.innerHTML = '🟢 เชื่อมต่อแล้ว';
+                statusElement.className = 'text-sm px-3 py-1 rounded-full bg-green-100 text-green-800';
+            } else {
+                statusElement.innerHTML = '🔴 ออฟไลน์';
+                statusElement.className = 'text-sm px-3 py-1 rounded-full bg-red-100 text-red-800';
+            }
+        }
+
+        // Firebase functions (v8 SDK)
+        async function loadEquipmentFromFirebase() {
+            try {
+                if (!firebaseInitialized || !db) {
+                    console.log('Firebase not ready, using localStorage');
+                    equipment = JSON.parse(localStorage.getItem('surgicalEquipment')) || [];
+                    renderEquipmentTable();
+                    updateDashboard();
+                    updateConnectionStatus(false);
+                    return;
+                }
+                
+                const querySnapshot = await db.collection('equipment').get();
+                equipment = [];
+                querySnapshot.forEach((doc) => {
+                    equipment.push({
+                        id: doc.id,
+                        ...doc.data()
+                    });
+                });
+                
+                // Save to localStorage as backup
+                localStorage.setItem('surgicalEquipment', JSON.stringify(equipment));
+                
+                renderEquipmentTable();
+                updateDashboard();
+                updateConnectionStatus(true);
+                console.log('Equipment loaded from Firebase:', equipment.length, 'items');
+            } catch (error) {
+                console.error('Error loading equipment:', error);
+                updateConnectionStatus(false);
+                // Fallback to localStorage if Firebase fails
+                equipment = JSON.parse(localStorage.getItem('surgicalEquipment')) || [];
+                renderEquipmentTable();
+                updateDashboard();
+            }
+        }
+
+        async function saveEquipmentToFirebase(equipmentData) {
+            try {
+                if (!db) {
+                    throw new Error('Firebase not initialized');
+                }
+                const docRef = await db.collection('equipment').add(equipmentData);
+                equipmentData.id = docRef.id;
+                equipment.push(equipmentData);
+                // Also save to localStorage as backup
+                localStorage.setItem('surgicalEquipment', JSON.stringify(equipment));
+                return true;
+            } catch (error) {
+                console.error('Error saving equipment:', error);
+                return false;
+            }
+        }
+
+        async function updateEquipmentInFirebase(id, updatedData) {
+            try {
+                if (!db) {
+                    throw new Error('Firebase not initialized');
+                }
+                await db.collection('equipment').doc(id).update(updatedData);
+                const index = equipment.findIndex(item => item.id === id);
+                if (index !== -1) {
+                    equipment[index] = { ...equipment[index], ...updatedData };
+                }
+                // Also save to localStorage as backup
+                localStorage.setItem('surgicalEquipment', JSON.stringify(equipment));
+                return true;
+            } catch (error) {
+                console.error('Error updating equipment:', error);
+                return false;
+            }
+        }
+
+        async function deleteEquipmentFromFirebase(id) {
+            try {
+                if (!db) {
+                    throw new Error('Firebase not initialized');
+                }
+                await db.collection('equipment').doc(id).delete();
+                equipment = equipment.filter(item => item.id !== id);
+                // Also save to localStorage as backup
+                localStorage.setItem('surgicalEquipment', JSON.stringify(equipment));
+                return true;
+            } catch (error) {
+                console.error('Error deleting equipment:', error);
+                return false;
+            }
+        }
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', function() {
+            showDashboard();
+            
+            // Try to initialize Firebase and load data
+            tryInitialize();
+            
+            // Set today's date as default for received date
+            document.getElementById('receivedDate').valueAsDate = new Date();
+            
+            // Set expiry date to 1 year from today as default
+            const expiryDate = new Date();
+            expiryDate.setFullYear(expiryDate.getFullYear() + 1);
+            document.getElementById('expiryDate').valueAsDate = expiryDate;
+        });
+
+        // Navigation functions
+        function showDashboard() {
+            hideAllSections();
+            document.getElementById('dashboard').classList.remove('hidden');
+            updateDashboard();
+        }
+
+        function showEquipmentList() {
+            hideAllSections();
+            document.getElementById('equipmentList').classList.remove('hidden');
+            renderEquipmentTable();
+        }
+
+        function showAddForm() {
+            hideAllSections();
+            document.getElementById('addForm').classList.remove('hidden');
+        }
+
+        function hideAllSections() {
+            document.getElementById('dashboard').classList.add('hidden');
+            document.getElementById('equipmentList').classList.add('hidden');
+            document.getElementById('addForm').classList.add('hidden');
+        }
+
+        // Form handling
+        document.getElementById('equipmentForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            // Validate required fields
+            const requiredFields = ['equipmentName', 'serialNumber', 'totalQuantity', 'receivedDate', 'expiryDate', 'supplier', 'storekeeper'];
+            let isValid = true;
+            
+            requiredFields.forEach(fieldId => {
+                const field = document.getElementById(fieldId);
+                if (!field.value.trim()) {
+                    field.style.borderColor = '#EF4444';
+                    isValid = false;
+                } else {
+                    field.style.borderColor = '#D1D5DB';
+                }
+            });
+            
+            if (!isValid) {
+                alert('❌ กรุณากรอกข้อมูลให้ครบถ้วน!');
+                return;
+            }
+            
+            const formData = {
+                name: document.getElementById('equipmentName').value.trim(),
+                serialNumber: document.getElementById('serialNumber').value.trim(),
+                totalQuantity: parseInt(document.getElementById('totalQuantity').value),
+                usedQuantity: parseInt(document.getElementById('usedQuantity').value) || 0,
+                receivedDate: document.getElementById('receivedDate').value,
+                expiryDate: document.getElementById('expiryDate').value,
+                sterilizerId: document.getElementById('sterilizerId').value.trim(),
+                supplier: document.getElementById('supplier').value.trim(),
+                storekeeper: document.getElementById('storekeeper').value.trim(),
+                createdAt: new Date().toISOString()
+            };
+
+            // Check for duplicate serial numbers
+            const existingItem = equipment.find(item => item.serialNumber === formData.serialNumber);
+            if (existingItem) {
+                alert('❌ Serial Number นี้มีอยู่ในระบบแล้ว!');
+                document.getElementById('serialNumber').style.borderColor = '#EF4444';
+                return;
+            }
+
+            // Show loading state
+            const saveButton = document.getElementById('saveButton');
+            const originalText = saveButton.innerHTML;
+            saveButton.innerHTML = '⏳ กำลังบันทึก...';
+            saveButton.disabled = true;
+            
+            // Save to Firebase
+            const success = await saveEquipmentToFirebase(formData);
+            
+            // Reset button
+            saveButton.innerHTML = originalText;
+            saveButton.disabled = false;
+            
+            if (success) {
+                alert('✅ เพิ่มอุปกรณ์เรียบร้อยแล้ว!');
+                resetForm();
+                showEquipmentList();
+                updateDashboard();
+            } else {
+                alert('❌ เกิดข้อผิดพลาดในการบันทึกข้อมูล กรุณาลองใหม่อีกครั้ง');
+            }
+        });
+
+        function resetForm() {
+            document.getElementById('equipmentForm').reset();
+            document.getElementById('receivedDate').valueAsDate = new Date();
+            const expiryDate = new Date();
+            expiryDate.setFullYear(expiryDate.getFullYear() + 1);
+            document.getElementById('expiryDate').valueAsDate = expiryDate;
+        }
+
+        // Dashboard functions
+        function updateDashboard() {
+            const total = equipment.length;
+            const available = equipment.filter(item => {
+                const remaining = item.totalQuantity - item.usedQuantity;
+                const today = new Date();
+                const expiry = new Date(item.expiryDate);
+                return remaining > 0 && expiry > today;
+            }).length;
+            
+            const expiringSoon = equipment.filter(item => {
+                const today = new Date();
+                const expiry = new Date(item.expiryDate);
+                const daysUntilExpiry = (expiry - today) / (1000 * 60 * 60 * 24);
+                return daysUntilExpiry <= 30 && daysUntilExpiry > 0;
+            }).length;
+            
+            const expired = equipment.filter(item => {
+                const today = new Date();
+                const expiry = new Date(item.expiryDate);
+                return expiry <= today;
+            }).length;
+
+            document.getElementById('totalEquipment').textContent = total;
+            document.getElementById('availableEquipment').textContent = available;
+            document.getElementById('expiringSoon').textContent = expiringSoon;
+            document.getElementById('expiredEquipment').textContent = expired;
+
+            // Update charts
+            updateCharts(available, expiringSoon, expired);
+        }
+
+        function updateCharts(available, expiringSoon, expired) {
+            // Destroy existing charts before creating new ones
+            if (statusChart) {
+                statusChart.destroy();
+                statusChart = null;
+            }
+            if (usageChart) {
+                usageChart.destroy();
+                usageChart = null;
+            }
+
+            // Status Chart
+            const statusCtx = document.getElementById('statusChart').getContext('2d');
+            statusChart = new Chart(statusCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['พร้อมใช้งาน', 'ใกล้หมดอายุ', 'หมดอายุแล้ว'],
+                    datasets: [{
+                        data: [available, expiringSoon, expired],
+                        backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    }
+                }
+            });
+
+            // Usage Chart (sample data)
+            const usageCtx = document.getElementById('usageChart').getContext('2d');
+            usageChart = new Chart(usageCtx, {
+                type: 'line',
+                data: {
+                    labels: ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.'],
+                    datasets: [{
+                        label: 'การใช้งาน',
+                        data: [65, 59, 80, 81, 56, 55],
+                        borderColor: '#3B82F6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        // Equipment table functions
+        function renderEquipmentTable() {
+            const tbody = document.getElementById('equipmentTableBody');
+            tbody.innerHTML = '';
+
+            equipment.forEach(item => {
+                const remaining = item.totalQuantity - item.usedQuantity;
+                const today = new Date();
+                const expiry = new Date(item.expiryDate);
+                const daysUntilExpiry = (expiry - today) / (1000 * 60 * 60 * 24);
+                
+                let statusClass = '';
+                let statusText = '';
+                
+                if (expiry <= today) {
+                    statusClass = 'bg-red-100 text-red-800';
+                    statusText = 'หมดอายุแล้ว';
+                } else if (daysUntilExpiry <= 30) {
+                    statusClass = 'bg-yellow-100 text-yellow-800';
+                    statusText = 'ใกล้หมดอายุ';
+                } else if (remaining > 0) {
+                    statusClass = 'bg-green-100 text-green-800';
+                    statusText = 'พร้อมใช้งาน';
+                } else {
+                    statusClass = 'bg-gray-100 text-gray-800';
+                    statusText = 'หมดสต็อก';
+                }
+
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50';
+                row.innerHTML = `
+                    <td class="px-6 py-4">
+                        <div class="font-semibold text-gray-900">${item.name}</div>
+                        <div class="text-sm ${statusClass} px-2 py-1 rounded-full inline-block mt-1">${statusText}</div>
+                    </td>
+                    <td class="px-6 py-4 text-gray-900">${item.serialNumber}</td>
+                    <td class="px-6 py-4 text-gray-900">${item.totalQuantity}</td>
+                    <td class="px-6 py-4 text-gray-900">${item.usedQuantity}</td>
+                    <td class="px-6 py-4">
+                        <span class="font-semibold ${remaining > 0 ? 'text-green-600' : 'text-red-600'}">${remaining}</span>
+                        <button onclick="adjustQuantity('${item.id}')" class="ml-2 text-blue-600 hover:text-blue-800 no-print">
+                            ⚙️
+                        </button>
+                    </td>
+                    <td class="px-6 py-4 text-gray-900">${formatDate(item.receivedDate)}</td>
+                    <td class="px-6 py-4 text-gray-900">${formatDate(item.expiryDate)}</td>
+                    <td class="px-6 py-4 text-gray-900">${item.sterilizerId || '-'}</td>
+                    <td class="px-6 py-4 text-gray-900">${item.supplier}</td>
+                    <td class="px-6 py-4 text-gray-900">${item.storekeeper}</td>
+                    <td class="px-6 py-4 no-print">
+                        <div class="flex space-x-2">
+                            <button onclick="editEquipment('${item.id}')" class="text-blue-600 hover:text-blue-800">
+                                ✏️
+                            </button>
+                            <button onclick="deleteEquipment('${item.id}')" class="text-red-600 hover:text-red-800">
+                                🗑️
+                            </button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleDateString('th-TH');
+        }
+
+        // Equipment management functions
+        async function adjustQuantity(id) {
+            const item = equipment.find(eq => eq.id === id);
+            if (!item) return;
+
+            const newUsed = prompt(`ปรับจำนวนที่ใช้ไป (ปัจจุบัน: ${item.usedQuantity})`, item.usedQuantity);
+            if (newUsed !== null && !isNaN(newUsed) && newUsed >= 0 && newUsed <= item.totalQuantity) {
+                const updatedData = {
+                    usedQuantity: parseInt(newUsed),
+                    updatedAt: new Date().toISOString()
+                };
+                
+                const success = await updateEquipmentInFirebase(id, updatedData);
+                if (success) {
+                    renderEquipmentTable();
+                    updateDashboard();
+                    alert('✅ ปรับจำนวนเรียบร้อยแล้ว!');
+                } else {
+                    alert('❌ เกิดข้อผิดพลาดในการปรับจำนวน กรุณาลองใหม่อีกครั้ง');
+                }
+            } else if (newUsed !== null) {
+                alert('❌ กรุณาใส่จำนวนที่ถูกต้อง (0 - ' + item.totalQuantity + ')');
+            }
+        }
+
+        function editEquipment(id) {
+            const item = equipment.find(eq => eq.id === id);
+            if (!item) return;
+
+            editingId = id;
+            document.getElementById('editId').value = id;
+            document.getElementById('editEquipmentName').value = item.name;
+            document.getElementById('editSerialNumber').value = item.serialNumber;
+            document.getElementById('editTotalQuantity').value = item.totalQuantity;
+            document.getElementById('editUsedQuantity').value = item.usedQuantity;
+
+            document.getElementById('editModal').classList.remove('hidden');
+            document.getElementById('editModal').classList.add('flex');
+        }
+
+        function closeEditModal() {
+            document.getElementById('editModal').classList.add('hidden');
+            document.getElementById('editModal').classList.remove('flex');
+            editingId = null;
+        }
+
+        document.getElementById('editForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const id = document.getElementById('editId').value;
+            const item = equipment.find(eq => eq.id === id);
+            
+            if (!item) {
+                alert('❌ ไม่พบข้อมูลอุปกรณ์!');
+                return;
+            }
+            
+            // Validate required fields
+            const name = document.getElementById('editEquipmentName').value.trim();
+            const serialNumber = document.getElementById('editSerialNumber').value.trim();
+            const totalQuantity = parseInt(document.getElementById('editTotalQuantity').value);
+            const usedQuantity = parseInt(document.getElementById('editUsedQuantity').value);
+            
+            if (!name || !serialNumber || !totalQuantity || totalQuantity < 1) {
+                alert('❌ กรุณากรอกข้อมูลให้ครบถ้วนและถูกต้อง!');
+                return;
+            }
+            
+            if (usedQuantity < 0 || usedQuantity > totalQuantity) {
+                alert('❌ จำนวนที่ใช้ไปต้องอยู่ระหว่าง 0 ถึง ' + totalQuantity);
+                return;
+            }
+            
+            // Check for duplicate serial numbers (excluding current item)
+            const existingItem = equipment.find(eq => eq.serialNumber === serialNumber && eq.id !== id);
+            if (existingItem) {
+                alert('❌ Serial Number นี้มีอยู่ในระบบแล้ว!');
+                return;
+            }
+
+            // Show loading state
+            const editSaveButton = document.getElementById('editSaveButton');
+            const originalText = editSaveButton.innerHTML;
+            editSaveButton.innerHTML = '⏳ กำลังบันทึก...';
+            editSaveButton.disabled = true;
+            
+            // Update in Firebase
+            const updatedData = {
+                name: name,
+                serialNumber: serialNumber,
+                totalQuantity: totalQuantity,
+                usedQuantity: usedQuantity,
+                updatedAt: new Date().toISOString()
+            };
+            
+            const success = await updateEquipmentInFirebase(id, updatedData);
+            
+            // Reset button
+            editSaveButton.innerHTML = originalText;
+            editSaveButton.disabled = false;
+            
+            if (success) {
+                renderEquipmentTable();
+                updateDashboard();
+                closeEditModal();
+                alert('✅ แก้ไขข้อมูลเรียบร้อยแล้ว!');
+            } else {
+                alert('❌ เกิดข้อผิดพลาดในการแก้ไขข้อมูล กรุณาลองใหม่อีกครั้ง');
+            }
+        });
+
+        async function deleteEquipment(id) {
+            if (confirm('❓ คุณแน่ใจหรือไม่ที่จะลบอุปกรณ์นี้?')) {
+                const success = await deleteEquipmentFromFirebase(id);
+                if (success) {
+                    renderEquipmentTable();
+                    updateDashboard();
+                    alert('✅ ลบอุปกรณ์เรียบร้อยแล้ว!');
+                } else {
+                    alert('❌ เกิดข้อผิดพลาดในการลบข้อมูล กรุณาลองใหม่อีกครั้ง');
+                }
+            }
+        }
+
+        // Search and filter functions
+        function filterEquipment() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('statusFilter').value;
+            
+            const tbody = document.getElementById('equipmentTableBody');
+            const rows = tbody.getElementsByTagName('tr');
+            
+            Array.from(rows).forEach(row => {
+                const name = row.cells[0].textContent.toLowerCase();
+                const serialNumber = row.cells[1].textContent.toLowerCase();
+                const statusText = row.cells[0].querySelector('.text-sm').textContent;
+                
+                let matchesSearch = name.includes(searchTerm) || serialNumber.includes(searchTerm);
+                let matchesStatus = true;
+                
+                if (statusFilter) {
+                    switch (statusFilter) {
+                        case 'available':
+                            matchesStatus = statusText.includes('พร้อมใช้งาน');
+                            break;
+                        case 'expiring':
+                            matchesStatus = statusText.includes('ใกล้หมดอายุ');
+                            break;
+                        case 'expired':
+                            matchesStatus = statusText.includes('หมดอายุแล้ว');
+                            break;
+                    }
+                }
+                
+                row.style.display = (matchesSearch && matchesStatus) ? '' : 'none';
+            });
+        }
+
+        // Print function
+        function printReport() {
+            document.getElementById('printDate').textContent = new Date().toLocaleDateString('th-TH');
+            window.print();
+        }
+
+        // Initialize sample data in Firebase if needed (only on first load)
+        async function initializeSampleData() {
+            try {
+                if (!firebaseInitialized || !db) {
+                    console.log('Firebase not ready, adding sample data to localStorage');
+                    
+                    // Check if localStorage is empty
+                    const existingData = JSON.parse(localStorage.getItem('surgicalEquipment')) || [];
+                    if (existingData.length === 0) {
+                        const sampleData = [
+                            {
+                                id: 'sample1',
+                                name: 'เครื่องมือผ่าตัดชุดเล็ก',
+                                serialNumber: 'SRG001',
+                                totalQuantity: 50,
+                                usedQuantity: 15,
+                                receivedDate: '2024-01-15',
+                                expiryDate: '2024-12-31',
+                                sterilizerId: 'ST001',
+                                supplier: 'บริษัท เมดิคอล ซัพพลาย',
+                                storekeeper: 'นางสาวสมใจ ใจดี',
+                                createdAt: new Date().toISOString()
+                            },
+                            {
+                                id: 'sample2',
+                                name: 'ผ้าปิดแผลผ่าตัด',
+                                serialNumber: 'SRG002',
+                                totalQuantity: 100,
+                                usedQuantity: 80,
+                                receivedDate: '2024-02-01',
+                                expiryDate: '2024-06-30',
+                                sterilizerId: 'ST002',
+                                supplier: 'บริษัท เฮลท์แคร์ โปร',
+                                storekeeper: 'นายสมชาย รักงาน',
+                                createdAt: new Date().toISOString()
+                            }
+                        ];
+                        
+                        localStorage.setItem('surgicalEquipment', JSON.stringify(sampleData));
+                        equipment = sampleData;
+                        renderEquipmentTable();
+                        updateDashboard();
+                    }
+                    return;
+                }
+                
+                const querySnapshot = await db.collection('equipment').get();
+                
+                if (querySnapshot.empty) {
+                    const sampleData = [
+                        {
+                            name: 'เครื่องมือผ่าตัดชุดเล็ก',
+                            serialNumber: 'SRG001',
+                            totalQuantity: 50,
+                            usedQuantity: 15,
+                            receivedDate: '2024-01-15',
+                            expiryDate: '2024-12-31',
+                            sterilizerId: 'ST001',
+                            supplier: 'บริษัท เมดิคอล ซัพพลาย',
+                            storekeeper: 'นางสาวสมใจ ใจดี',
+                            createdAt: new Date().toISOString()
+                        },
+                        {
+                            name: 'ผ้าปิดแผลผ่าตัด',
+                            serialNumber: 'SRG002',
+                            totalQuantity: 100,
+                            usedQuantity: 80,
+                            receivedDate: '2024-02-01',
+                            expiryDate: '2024-06-30',
+                            sterilizerId: 'ST002',
+                            supplier: 'บริษัท เฮลท์แคร์ โปร',
+                            storekeeper: 'นายสมชาย รักงาน',
+                            createdAt: new Date().toISOString()
+                        }
+                    ];
+                    
+                    // Add sample data to Firebase
+                    for (const item of sampleData) {
+                        await db.collection('equipment').add(item);
+                    }
+                    
+                    // Reload data after adding samples
+                    await loadEquipmentFromFirebase();
+                }
+            } catch (error) {
+                console.error('Error initializing sample data:', error);
+            }
+        }
+        
+        // Initialize sample data immediately
+        setTimeout(initializeSampleData, 1000);
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'968e6ec843b4d036',t:'MTc1NDE0NjY5OS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
